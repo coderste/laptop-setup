@@ -1,124 +1,53 @@
-# Setting up a Macbook Pro 
-
-[Installation](#installation)
-
-This repo contains the code to set-up a Macbook Pro with all the apps and tools I use on a day-to-day basis while coding/working.
-
-The `initial-setup.sh` does about 90% of the work. The rest of the work requires entering licensing keys for things like `Alfred` and then syninc our `VS Code` setting by signing in with GitHub.
-
-All the apps and tools are installed using [Homebrew](https://brew.sh/) so this is the first thing installed in the set-up script.
-
-### Font
-
-We use the [Dank Mono Font](https://philpl.gumroad.com/l/dank-mono) but due to it's licensing we can't push to this repo therefore we have to install manually. Other than that everything else can be installed via the set-up script.
-
-### Set Up
-
-`apps.txt` and `tools.txt` are pretty self-explanatory in that the `app.txt` will install the macOS Applications using Homebrew flag `--cask` and the `tools.txt` will install just normal development tools wthout the `--cask` flag.
-
-```
-# Applications Installed
-Firefox
-Microsoft Teams
-Alfred 4
-iTerm
-Visual Studio Code
-Docker
-GPG Keychain
-1Password
-Discord
-Spotify
-Sequel Ace
-Postman
-
-# Tools Installed
-ZSH
-Golang
-PHP
-GitHub CLI
-Composer
-Tig
-PHP Code Sniffer
-Yarn
-AWS Vault
-Terraform
-AWS CLI
-JQ
-PNPM
-Git
-Fast Node Version Manager (fnm)
-Python
-Bun
-
-```
-Any application or developer tool that can be installed via `Homebrew` can be installed with this set-up script. Applications **MUST** go inside the `apps.txt` file due to how we run the `brew` command and tools **MUST** go inside the `tools.txt` file.
+# macOS laptop setup
 
 ## Installation
 
-Clone the repo into your `$HOME` directory.
+Install Apple's Command Line Tools with `xcode-select --install`, then clone and run setup.
 
 ```bash
-git clone --recurse-submodules https://github.com/coderste/mac-setup.git
-cd mac-setup
+git clone --recurse-submodules https://github.com/coderste/laptop-setup.git
+cd laptop-setup
 ./setup.sh
 ```
 
-**NB:** You need `git` installed on the environment to run this set-up because we use submodules the folders are not included when downloaded as ZIP from GitHub. Install Xcode Command Line Tools which will give you access to `git`
+Setup installs the apps and developer tools in [Brewfile](Brewfile). To change the package list, edit the `brew` and `cask` entries. Setup skips routine upgrades of installed packages. [Homebrew Bundle documentation](https://docs.brew.sh/Brew-Bundle-and-Brewfile)
 
-### Optional: macOS System Preferences
+The script installs Oh My Zsh and its plugins, copies [`.zprofile`](config/.zprofile) and [`.zshrc`](config/.zshrc), and creates `~/code/personal` and `~/code/work`. It seeds the Git, AWS, and aliases files when they are missing. It saves replaced shell files and other existing settings under `~/.laptop-setup-backup.*`. Run `exec zsh -l` to reload the shell settings.
 
-After running the main setup, you can optionally configure macOS system defaults:
+In an interactive terminal, setup prompts you to sign in with GitHub CLI if needed.
+
+## iTerm2
+
+Run setup from Terminal.app with iTerm2 quit to apply the [iTerm2 settings](iterm/com.googlecode.iterm2.plist) during setup. If iTerm2 was open, quit it and run the following from Terminal.app.
 
 ```bash
-./macos-defaults.sh
+./setup.sh --iterm-only
 ```
 
-This will configure:
-- Faster keyboard repeat rate
-- Dock auto-hide and size
-- Finder settings (show hidden files, extensions, path bar)
-- Screenshot location and format
-- Safari developer tools
-- Text editing (disable auto-correct, smart quotes)
-- And more...
+The saved settings include the Default and tmux profiles, colour presets, and key bindings. The profiles use 0xProto Nerd Font, which the Brewfile installs on a fresh Mac. Applying these settings uses the local preferences domain and disables custom-folder loading if it was enabled. [iTerm2 settings documentation](https://iterm2.com/documentation-preferences-general.html)
 
-### Backup Configuration Files
+## Neovim
 
-To backup your current system configuration files back to this repo:
+Setup clones [coderste/neovim-config](https://github.com/coderste/neovim-config) into `${XDG_CONFIG_HOME:-$HOME/.config}/nvim`. It reuses an existing checkout from that repo, including local edits. If a different config is present, setup saves it after the new clone succeeds. Start `nvim` to bootstrap its plugins and language servers.
+
+## Back up settings
 
 ```bash
 ./backup.sh
 ```
 
-This will copy your live config files from `~` back to the repo's `config/` directory, useful when you've made changes to your system and want to sync them back.
+This copies the current shell, Git, aliases, and AWS configuration into the repo and exports the tracked iTerm2 settings. Review the diff before committing, especially if you added custom profile commands or key bindings.
 
-### GitHub CLI and more
+## Optional setup
 
-We install and authenticate with the [GitHub CLI](https://github.com/cli/cli) towards the end of the set-up script. This gives us the option to generate a new SSH pubic/private key for the machine we are on and then it will upload the public key for us to our GitHub. This just makes the process of generating a new public/private easier and even less work for us.
+- Run `./macos-defaults.sh` to apply the keyboard, Dock, Finder, and other macOS preferences.
+- Sign into VS Code to sync settings and activate Alfred with your licence.
+- Install the licensed [Dank Mono font](https://philpl.gumroad.com/l/dank-mono) if you use it in other apps.
 
+## Screenshots
 
-### Directories
+![Terminal](screenshots/terminal-ss.png)
 
-I have a personal set-up of 2 directories. One for `work` repos and one for `personal` repos. The structure is like so:
-```
-code
-|-- personal
-|   |-- repo-1
-|   `-- repo-2
-|-- work
-|   |-- repo-1
-|   `-- repo-2
-```
-This structure aligns with my `aliases` for running shortcut commands in the terminal.
-
-## Screenshots of the enviroment
-### Terminal Screenshot
-![Terminal Screenshot](screenshots/terminal-ss.png)
-
-### VS Code Screenshot
-![VS Code Screenshot](screenshots/vs-code-ss.png)
-
-### Dock
-> *I'm picky on my dock layout so this is to remember it*
+![VS Code](screenshots/vs-code-ss.png)
 
 ![Dock](screenshots/dock-ss.png)

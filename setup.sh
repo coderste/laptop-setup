@@ -1,281 +1,218 @@
 #!/bin/bash
 
-set -e
+set -euo pipefail
 
-readonly NC='\033[0m'
-readonly RED='\033[0;31m'
-readonly GREEN='\033[0;32m'
-readonly YELLOW='\033[0;33m'
-readonly BLUE='\033[0;34m'
-readonly PURPLE='\033[0;35m'
-readonly CYAN='\033[0;36m'
-readonly WHITE='\033[1;37m'
-log_info() {
-    echo -e "${WHITE}$1${NC}"
+readonly repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly nvim_repo="https://github.com/coderste/neovim-config.git"
+readonly iterm_domain="com.googlecode.iterm2"
+backup_dir=""
+
+log() {
+    printf '%s\n' "$*"
 }
 
-log_success() {
-    echo -e "${GREEN}$1${NC}"
-}
-
-log_warning() {
-    echo -e "${YELLOW}$1${NC}"
-}
-
-log_error() {
-    echo -e "${RED}$1${NC}"
-}
-
-log_section() {
-    echo -e "\n${PURPLE}$1${NC}"
-}
-
-command_exists() {
-    command -v "$1" >/dev/null 2>&1
-}
-
-app_exists() {
-    [[ -d "/Applications/${1}.app" ]]
+ensure_backup_dir() {
+    if [[ -z "$backup_dir" ]]; then
+        backup_dir="$(mktemp -d "$HOME/.laptop-setup-backup.XXXXXX")"
+        log "Saving previous settings in $backup_dir"
+    fi
 }
 
 install_homebrew() {
-    log_section "Setting up Homebrew"
-    
-    if command_exists brew; then
-        log_info "Homebrew already installed. Updating..."
-        brew update && brew upgrade
+    local brew_bin installer shellenv
+
+    if command -v brew >/dev/null 2>&1; then
+        brew_bin="$(command -v brew)"
     else
-        log_info "Installing Homebrew..."
-        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-        if [[ -f "/opt/homebrew/bin/brew" ]]; then
-            echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-            eval "$(/opt/homebrew/bin/brew shellenv)"
-        elif [[ -f "/usr/local/bin/brew" ]]; then
-            echo 'eval "$(/usr/local/bin/brew shellenv)"' >> ~/.zprofile
-            eval "$(/usr/local/bin/brew shellenv)"
+        brew_bin=/opt/homebrew/bin/brew
+        if [[ "$(uname -m)" == x86_64 ]]; then
+            brew_bin=/usr/local/bin/brew
+        fi
+        if [[ ! -x "$brew_bin" ]]; then
+            log "Installing Homebrew"
+            installer="$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+            /bin/bash -c "$installer"
         fi
     fi
-    log_success "Homebrew setup complete"
-}
 
-install_applications() {
-    log_section "Installing macOS Applications"
-    
-    if [[ ! -f "apps.txt" ]]; then
-        log_error "apps.txt file not found!"
-        return 1
-    fi
-    
-    while IFS='=' read -r app brew_name || [[ -n "$app" ]]; do
-        [[ -z "$app" || "$app" =~ ^#.*$ ]] && continue
-        
-        if app_exists "$app"; then
-            log_info "${app} is already installed"
-        else
-            log_info "Installing ${app}..."
-            if brew install --cask "$brew_name"; then
-                log_success "${app} installed successfully"
-            else
-                log_error "Failed to install ${app}"
-            fi
-        fi
-    done < apps.txt
-}
-
-install_developer_tools() {
-    log_section "Installing Developer Tools"
-    
-    if [[ ! -f "tools.txt" ]]; then
-        log_error "tools.txt file not found!"
-        return 1
-    fi
-    
-    while IFS='=' read -r name tool || [[ -n "$name" ]]; do
-        [[ -z "$name" || "$name" =~ ^#.*$ ]] && continue
-        
-        if brew list "$tool" &>/dev/null; then
-            log_info "${name} is already installed"
-        else
-            log_info "Installing ${name}..."
-            if brew install "$tool"; then
-                log_success "${name} installed successfully"
-            else
-                log_error "Failed to install ${name}"
-            fi
-        fi
-    done < tools.txt
+    shellenv="$("$brew_bin" shellenv bash)"
+    eval "$shellenv"
 }
 
 setup_zsh() {
-    log_section "Setting up Zsh and Oh My Zsh"
+    local plugins_dir="$HOME/.oh-my-zsh/custom/plugins"
+    local plugin source target
 
-    if [[ ! -d "$HOME/.oh-my-zsh" ]]; then
-        log_info "Installing Oh My Zsh..."
-        RUNZSH=no sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
-    else
-        log_info "Oh My Zsh already installed"
+    if [[ ! -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]]; then
+        git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git "$HOME/.oh-my-zsh"
     fi
 
-    local plugin_dir="$HOME/.oh-my-zsh/custom/plugins"
-    mkdir -p "$plugin_dir"
-    
-    if [[ -d "oh-my-zsh/plugins/zsh-autosuggestions" ]]; then
-        log_info "Installing zsh-autosuggestions plugin..."
-        ln -sf -R oh-my-zsh/plugins/zsh-autosuggestions "$plugin_dir/"
-    fi
-    
-    if [[ -d "oh-my-zsh/plugins/zsh-syntax-highlighting" ]]; then
-        log_info "Installing zsh-syntax-highlighting plugin..."
-        ln -sf oh-my-zsh/plugins/zsh-syntax-highlighting "$plugin_dir/"
-    fi
-    
-    log_success "Zsh setup complete"
-}
-
-setup_neovim() {
-    log_section "Setting up Neovim Configuration"
-
-    if ! command_exists nvim; then
-        log_info "Installing Neovim via Homebrew..."
-        brew install neovim
-    fi
-
-    local nvim_config_dir="$HOME/.config/nvim"
-
-    if [[ -d "$nvim_config_dir" ]]; then
-        local backup_dir="${nvim_config_dir}.backup.$(date +%Y%m%d_%H%M%S)"
-        log_warning "Backing up existing Neovim config to $backup_dir"
-        mv "$nvim_config_dir" "$backup_dir"
-    fi
-
-    log_info "Cloning Neovim configuration..."
-    mkdir -p "$HOME/.config"
-    if git clone https://github.com/coderste/neovim-config.git "$nvim_config_dir"; then
-        log_success "Neovim configuration cloned successfully"
-    else
-        log_error "Failed to clone Neovim configuration"
-    fi
-}
-
-copy_config_files() {
-    log_section "Copying configuration files"
-    
-    local config_files=(".zprofile" ".zshrc" ".gitconfig" ".gitconfig-personal" ".gitignore" ".aliases")
-    
-    for file in "${config_files[@]}"; do
-        if [[ -f "config/$file" ]]; then
-            log_info "Copying $file to home directory..."
-            cp "config/$file" "$HOME/"
-        else
-            log_warning "Config file $file not found, skipping..."
+    mkdir -p "$plugins_dir"
+    for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+        source="$repo_dir/oh-my-zsh/plugins/$plugin"
+        target="$plugins_dir/$plugin"
+        if [[ ! -e "$target" ]]; then
+            ln -sfn "$source" "$target"
         fi
     done
 
-    if [[ -f "config/.aws" ]]; then
-        log_info "Copying AWS configuration..."
-        mkdir -p "$HOME/.aws"
-        cp "config/.aws" "$HOME/.aws/config"
-    fi
-
-    if [[ -d ".git-hooks" ]]; then
-        log_info "Copying git hooks..."
-        cp -R ".git-hooks" "$HOME/"
-    else
-        log_warning "Git hooks directory not found, skipping..."
-    fi
-
-    log_success "Configuration files copied"
-}
-
-authenticate_github() {
-    log_section "GitHub Authentication"
-    
-    if command_exists gh; then
-        log_info "Authenticating with GitHub CLI..."
-        if gh auth status &>/dev/null; then
-            log_info "Already authenticated with GitHub"
-        else
-            log_info "Please authenticate with GitHub CLI..."
-            gh auth login
+    local file destination
+    for file in .zprofile .zshrc; do
+        destination="$HOME/$file"
+        if cmp -s "$repo_dir/config/$file" "$destination"; then
+            continue
         fi
-    else
-        log_warning "GitHub CLI not installed, skipping authentication"
-    fi
+        if [[ -e "$destination" || -L "$destination" ]]; then
+            ensure_backup_dir
+            mv "$destination" "$backup_dir/"
+        fi
+        cp "$repo_dir/config/$file" "$destination"
+    done
 }
 
-create_directories() {
-    log_section "Creating development directories"
-    
-    local directories=("$HOME/code" "$HOME/code/work" "$HOME/code/personal")
-    
-    for dir in "${directories[@]}"; do
-        if [[ ! -d "$dir" ]]; then
-            log_info "Creating directory: $dir"
-            mkdir -p "$dir"
-        else
-            log_info "Directory already exists: $dir"
+setup_neovim() (
+    local config_root="${XDG_CONFIG_HOME:-$HOME/.config}"
+    local destination="$config_root/nvim"
+    local origin staging previous
+
+    if [[ -e "$destination/.git" && -f "$destination/init.lua" ]]; then
+        origin="$(git -C "$destination" config --local --get remote.origin.url || true)"
+        case "${origin%.git}" in
+            https://github.com/coderste/neovim-config|git@github.com:coderste/neovim-config|ssh://git@github.com/coderste/neovim-config|git@github-personal:coderste/neovim-config)
+                log "Using the existing Neovim checkout at $destination"
+                return
+                ;;
+        esac
+    fi
+
+    mkdir -p "$config_root"
+    staging="$(mktemp -d "$config_root/.nvim-setup.XXXXXX")"
+    trap 'rm -rf "$staging"' EXIT
+    git clone "$nvim_repo" "$staging/nvim"
+    if [[ ! -f "$staging/nvim/init.lua" ]]; then
+        log "The Neovim checkout is missing init.lua" >&2
+        return 1
+    fi
+
+    previous=""
+    if [[ -e "$destination" || -L "$destination" ]]; then
+        ensure_backup_dir
+        previous="$backup_dir/nvim"
+        mv "$destination" "$previous"
+    fi
+    if ! mv "$staging/nvim" "$destination"; then
+        if [[ -n "$previous" ]]; then
+            mv "$previous" "$destination"
+        fi
+        return 1
+    fi
+    log "Installed Neovim configuration at $destination"
+)
+
+seed_config() {
+    local file hook target
+
+    for file in .gitconfig .gitconfig-personal .gitignore .aliases; do
+        if [[ ! -e "$HOME/$file" && ! -L "$HOME/$file" ]]; then
+            cp "$repo_dir/config/$file" "$HOME/$file"
         fi
     done
-    
-    log_success "Development directories created"
+
+    mkdir -p "$HOME/.aws" "$HOME/.git-hooks" "$HOME/code/personal" "$HOME/code/work"
+    if [[ ! -e "$HOME/.aws/config" && ! -L "$HOME/.aws/config" ]]; then
+        cp "$repo_dir/config/.aws" "$HOME/.aws/config"
+    fi
+    for hook in "$repo_dir/.git-hooks/"*; do
+        target="$HOME/.git-hooks/${hook##*/}"
+        if [[ ! -e "$target" && ! -L "$target" ]]; then
+            cp -R "$hook" "$target"
+        fi
+    done
 }
 
-print_manual_tasks() {
-    log_section "Manual Tasks Remaining"
-    
-    echo -e "${YELLOW}The following tasks require manual completion:${NC}"
-    echo "• Install Dank Mono font manually (licensing restrictions)"
-    echo "• Enter licensing keys for Alfred"
-    echo "• Sign into VS Code with GitHub to sync settings"
-    echo "• Add Jira search to Firefox"
-    echo "• Test Neovim setup by running 'nvim' (plugins should auto-install on first run)"
-    echo ""
-    echo -e "${GREEN}Development environment setup complete!${NC}"
-    echo -e "${CYAN}Please restart your terminal or run 'source ~/.zshrc' to apply changes.${NC}"
-    echo -e "${CYAN}The 'vim' and 'vi' commands now point to Neovim.${NC}"
+setup_docker_compose() {
+    local plugin_dir="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+    local plugin="$HOMEBREW_PREFIX/lib/docker/cli-plugins/docker-compose"
+
+    if [[ -x "$plugin" && ! -e "$plugin_dir/docker-compose" && ! -L "$plugin_dir/docker-compose" ]] &&
+        ! docker compose version >/dev/null 2>&1; then
+        mkdir -p "$plugin_dir"
+        ln -s "$plugin" "$plugin_dir/docker-compose"
+    fi
 }
 
-# Main execution
+setup_iterm() (
+    local mode="${1:-}" status=0 staging had_preferences=false
+    pgrep -x 'iTerm2|iTerm' >/dev/null || status=$?
+    if [[ "$status" == 0 ]]; then
+        log "Quit iTerm2 and run ./setup.sh --iterm-only from Terminal.app to apply its settings." >&2
+        [[ "$mode" != --iterm-only ]]
+        return
+    elif [[ "$status" != 1 ]]; then
+        log "Could not check whether iTerm2 is running." >&2
+        return 1
+    fi
+
+    staging="$(mktemp -d "${TMPDIR:-/tmp}/laptop-setup-iterm.XXXXXX")"
+    trap 'rm -rf "$staging"' EXIT
+    if /usr/bin/defaults read "$iterm_domain" >/dev/null 2>&1; then
+        /usr/bin/defaults export "$iterm_domain" "$staging/current.plist"
+        had_preferences=true
+    else
+        /usr/bin/plutil -create xml1 "$staging/current.plist"
+    fi
+    python3 "$repo_dir/iterm/preferences.py" merge "$staging/current.plist" \
+        "$staging/merged.plist" "$repo_dir/iterm/$iterm_domain.plist"
+
+    if [[ -f "$staging/merged.plist" ]]; then
+        if [[ "$had_preferences" == true ]]; then
+            ensure_backup_dir
+            cp "$staging/current.plist" "$backup_dir/$iterm_domain.plist"
+        fi
+        /usr/bin/defaults import "$iterm_domain" "$staging/merged.plist"
+        log "Applied iTerm2 settings"
+    else
+        log "iTerm2 settings are already up to date"
+    fi
+)
+
 main() {
-    log_info "Starting Mac Development Environment Setup"
-    echo ""
-
-    if [[ "$OSTYPE" != "darwin"* ]]; then
-        log_error "This script is designed for macOS only!"
-        exit 1
-    fi
-    
-    if [[ ! -f ".gitmodules" ]]; then
-        log_error "This script must be run from the root of the laptop-setup git repository!"
-        log_error "Make sure you cloned with: git clone --recurse-submodules https://github.com/coderste/laptop-setup.git"
-        exit 1
+    if [[ "$OSTYPE" != darwin* ]]; then
+        log "This setup script requires macOS." >&2
+        return 1
     fi
 
-    log_info "Initializing git submodules..."
-    if git submodule update --init --recursive; then
-        log_success "Submodules initialized successfully"
-    else
-        log_error "Failed to initialize submodules"
-        exit 1
-    fi
+    case "${1:-}" in
+        --iterm-only)
+            setup_iterm --iterm-only
+            return
+            ;;
+        "")
+            ;;
+        *)
+            log "Usage: $0 [--iterm-only]" >&2
+            return 2
+            ;;
+    esac
 
-    local required_files=("apps.txt" "tools.txt")
-    for file in "${required_files[@]}"; do
-        if [[ ! -f "$file" ]]; then
-            log_error "Required file $file not found!"
-            exit 1
-        fi
-    done
-
+    log "Installing Homebrew packages"
     install_homebrew
-    install_applications
-    install_developer_tools
+    brew bundle install --no-upgrade --file="$repo_dir/Brewfile"
+    setup_docker_compose
+
+    log "Setting up zsh"
+    git -C "$repo_dir" submodule update --init --recursive
     setup_zsh
+    seed_config
     setup_neovim
-    copy_config_files
-    authenticate_github
-    create_directories
-    print_manual_tasks
+
+    setup_iterm
+
+    if [[ -t 0 && -t 1 ]] && ! gh auth status >/dev/null 2>&1; then
+        gh auth login
+    fi
+
+    log "Open a new login shell to load your settings. Start nvim to install its plugins and language servers."
 }
 
 main "$@"

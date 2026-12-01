@@ -1,2 +1,4 @@
-setup: 
+.PHONY: setup
+
+setup:
 	./setup.sh
